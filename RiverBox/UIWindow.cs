@@ -13,7 +13,7 @@ namespace RiverBox;
 public sealed class UIWindow : IDisposable
 {
     private const string Title = "RiverBox";
-    private const string Version = "v1.0.15.0";
+    private const string Version = "v1.0.16.0";
 
     private static readonly Vector4 AccentColor = new(0f, 1f, 1f, 1f);          // 霓虹青
     private static readonly Vector4 PrimaryText = new(0.9f, 0.95f, 1f, 1f);      // 亮白偏蓝
@@ -336,33 +336,11 @@ public sealed class UIWindow : IDisposable
         ImGui.TextColored(SecondaryText, "勾选角色后点击开始：内置切号逐个登录角色，收艇仍由 DailyRoutines 执行");
         ImGui.Separator();
 
-        bool builtinSwitch = _submarineCollect.Config.UseBuiltinSwitcher;
-        if (ImGui.Checkbox("内置切号（不依赖 /ays 等外部插件）", ref builtinSwitch))
-        {
-            _submarineCollect.Config.UseBuiltinSwitcher = builtinSwitch;
-            _submarineCollect.Config.Save();
-        }
-
         bool closeGame = _submarineCollect.Config.CloseGameAfterCollect;
         if (ImGui.Checkbox("收完关闭游戏（/xlkill 直接退出）", ref closeGame))
         {
             _submarineCollect.Config.CloseGameAfterCollect = closeGame;
             _submarineCollect.Config.Save();
-        }
-
-        if (!builtinSwitch)
-        {
-            ImGui.SameLine();
-            ImGui.TextColored(SecondaryText, "外部命令");
-            ImGui.SameLine();
-            ImGui.SetNextItemWidth(220f);
-            var template = _submarineCollect.Config.ExternalRelogCommand;
-            if (ImGui.InputText("##extRelog", ref template, 128))
-                _submarineCollect.Config.ExternalRelogCommand = template;
-            if (ImGui.IsItemDeactivatedAfterEdit())
-                _submarineCollect.Config.Save();
-            if (ImGui.IsItemHovered())
-                ImGui.SetTooltip("占位符：{0}=角色名，{1}=服务器名\n默认: /ays relog {0}@{1}");
         }
 
         if (_submarineCollect.Switcher.IsBusy)
@@ -571,12 +549,7 @@ public sealed class UIWindow : IDisposable
 
                 ImGui.SameLine();
                 if (ImGui.SmallButton("切换"))
-                {
-                    if (_submarineCollect.Config.UseBuiltinSwitcher)
-                        _submarineCollect.SwitchToCharacter(preset);
-                    else
-                        Chat.ExecuteCommand(_submarineCollect.Config.GetRelogCommand(preset));
-                }
+                    _submarineCollect.SwitchToCharacter(preset);
 
                 ImGui.Unindent(10f);
             }
@@ -621,16 +594,11 @@ public sealed class UIWindow : IDisposable
 
     private void DrawDependencyStatus()
     {
-        bool lifeLoaded = IsPluginLoaded("Lifestream");
         bool drLoaded = IsPluginLoaded("DailyRoutines");
 
-        ImGui.TextColored(lifeLoaded ? ActiveColor : BetaColor, $"Lifestream: {(lifeLoaded ? "已开启" : "未开启")}");
-        ImGui.SameLine(160f);
         ImGui.TextColored(drLoaded ? ActiveColor : BetaColor, $"DailyRoutines: {(drLoaded ? "已开启" : "未开启")}");
-        ImGui.SameLine(330f);
-        var builtinSwitch = _submarineCollect.Config.UseBuiltinSwitcher;
-        ImGui.TextColored(builtinSwitch ? ActiveColor : WarningColor,
-            builtinSwitch ? "切号: 内置" : "切号: 外部命令");
+        ImGui.SameLine(170f);
+        ImGui.TextColored(ActiveColor, "切号: 内置");
 
         if (ImGui.SmallButton("加载 AutoSubmarineCollect"))
             Chat.ExecuteCommand("/pdr load AutoSubmarineCollect");
@@ -642,7 +610,7 @@ public sealed class UIWindow : IDisposable
             Chat.ExecuteCommand("/pdr load CallbackCommand");
     }
 
-    private static bool IsDependenciesOk() => IsPluginLoaded("Lifestream") && IsPluginLoaded("DailyRoutines");
+    private static bool IsDependenciesOk() => IsPluginLoaded("DailyRoutines");
 
     private void DrawPluginPanel()
     {

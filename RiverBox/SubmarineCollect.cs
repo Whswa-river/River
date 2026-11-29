@@ -107,35 +107,25 @@ public class SubmarineCollect : IDisposable
             return;
         }
 
-        if (_config.UseBuiltinSwitcher)
+        if (_switcher.IsBusy)
         {
-            if (_switcher.IsBusy)
+            var msg = $"{_switcher.Status} {progress}";
+            if (msg != _statusMessage)
+                UpdateStatus(msg);
+
+            if (_stateTimer.ElapsedMilliseconds > 300000)
             {
-                var msg = $"{_switcher.Status} {progress}";
-                if (msg != _statusMessage)
-                    UpdateStatus(msg);
-
-                if (_stateTimer.ElapsedMilliseconds > 300000)
-                {
-                    _switcher.Cancel("切号超时");
-                    UpdateStatus($"切号超时，跳过... {progress}");
-                    SkipToNextCharacter();
-                }
-                return;
+                _switcher.Cancel("切号超时");
+                UpdateStatus($"切号超时，跳过... {progress}");
+                SkipToNextCharacter();
             }
-
-            // 状态机已结束但没落在目标角色上
-            UpdateStatus($"{_switcher.Status}，跳过... {progress}");
-            _switcher.Acknowledge();
-            SkipToNextCharacter();
             return;
         }
 
-        if (_stateTimer.ElapsedMilliseconds > 60000)
-        {
-            UpdateStatus($"切换角色超时，跳过... {progress}");
-            SkipToNextCharacter();
-        }
+        // 状态机已结束但没落在目标角色上
+        UpdateStatus($"{_switcher.Status}，跳过... {progress}");
+        _switcher.Acknowledge();
+        SkipToNextCharacter();
     }
 
     private void HandleWaitingForCharacterReadyState()
@@ -349,19 +339,12 @@ public class SubmarineCollect : IDisposable
 
         UpdateStatus($"正在处理: {preset.FullName} ({_currentPresetIndex + 1}/{_config.CharacterPresets.Count})");
 
-        if (_config.UseBuiltinSwitcher)
+        if (!_switcher.SwitchTo(preset))
         {
-            if (!_switcher.SwitchTo(preset))
-            {
-                var reason = _switcher.Status;
-                StopCollecting();
-                UpdateStatus($"切号启动失败：{reason}，已停止");
-                return;
-            }
-        }
-        else
-        {
-            Chat.ExecuteCommand(_config.GetRelogCommand(preset));
+            var reason = _switcher.Status;
+            StopCollecting();
+            UpdateStatus($"切号启动失败：{reason}，已停止");
+            return;
         }
 
         _stateTimer.Restart();
@@ -391,15 +374,8 @@ public class SubmarineCollect : IDisposable
         }
 
         UpdateStatus($"所有角色收艇完成，切回首个角色 {first.FullName}...");
-        if (_config.UseBuiltinSwitcher)
-        {
-            if (!_switcher.SwitchTo(first))
-                UpdateStatus($"收艇完成，但切回首个角色失败：{_switcher.Status}");
-        }
-        else
-        {
-            Chat.ExecuteCommand(_config.GetRelogCommand(first));
-        }
+        if (!_switcher.SwitchTo(first))
+            UpdateStatus($"收艇完成，但切回首个角色失败：{_switcher.Status}");
     }
 
     /// <summary>

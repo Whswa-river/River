@@ -13,12 +13,6 @@ public class SubmarineConfig
     public List<SubmarineCacheData> CharacterCaches { get; set; } = [];
     public int DelayBetweenCallbacksMs { get; set; } = 500;
 
-    /// <summary>使用内置切号（不依赖 /ays 等外部插件）。关闭后回落到 ExternalRelogCommand。</summary>
-    public bool UseBuiltinSwitcher { get; set; } = true;
-
-    /// <summary>外部切号命令模板，{0}=角色名 {1}=服务器名。</summary>
-    public string ExternalRelogCommand { get; set; } = "/ays relog {0}@{1}";
-
     /// <summary>全部收艇完成后直接关闭游戏（发送 /xlkill），不再切回首个角色。</summary>
     public bool CloseGameAfterCollect { get; set; } = false;
 
@@ -57,7 +51,6 @@ public class SubmarineConfig
                     c.Vessels.RemoveAll(v => v is null);
                 }
 
-                cfg.ExternalRelogCommand ??= "/ays relog {0}@{1}";
                 cfg.DelayBetweenCallbacksMs = Math.Clamp(cfg.DelayBetweenCallbacksMs, 100, 5000);
                 return cfg;
             }
@@ -117,22 +110,6 @@ public class SubmarineConfig
         CharacterPresets.RemoveAt(fromIndex);
         CharacterPresets.Insert(toIndex, item);
         Save();
-    }
-
-    public string GetRelogCommand(CharacterPreset preset)
-    {
-        var template = string.IsNullOrWhiteSpace(ExternalRelogCommand)
-            ? "/ays relog {0}@{1}"
-            : ExternalRelogCommand;
-
-        try
-        {
-            return string.Format(template, preset.CharacterName, preset.WorldName);
-        }
-        catch (FormatException)
-        {
-            return $"/ays relog {preset.CharacterName}@{preset.WorldName}";
-        }
     }
 
     public void UpdateCache(string characterName, string worldName, List<SubmarineVesselInfo> vessels)

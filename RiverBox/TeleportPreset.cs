@@ -23,5 +23,6 @@ public class TeleportButtonData
 public class TeleportConfig
 {
     public bool ModuleEnabled { get; set; } = false;
+    public bool FloatingCollapsed { get; set; } = false;
     public List<TeleportGroup> Groups { get; set; } = new();
 }

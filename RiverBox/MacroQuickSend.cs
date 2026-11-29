@@ -89,7 +89,14 @@ public class MacroQuickSend : IDisposable
         }
     }
 
+    private struct HeaderDragState
+    {
+        public Vector2 PressPos;
+        public bool Dragged;
+    }
+
     private static Config _config = new();
+    private static HeaderDragState _headerDrag;
     private static bool _drawing;
     private static string _importMessage = "";
     private static DateTime _importMessageTime = DateTime.MinValue;
@@ -117,6 +124,63 @@ public class MacroQuickSend : IDisposable
     public void Dispose()
     {
         Svc.PluginInterface.UiBuilder.Draw -= OnDraw;
+    }
+
+    /// <summary>在窗口内容区顶部画一条可拖动标题栏：按住拖动移动窗口，单击返回 true；Ctrl+右键通过 closeRequested 回传。</summary>
+    private static bool DrawDraggableHeader(string windowName, string text, float width, Vector4 color, out bool closeRequested)
+    {
+        closeRequested = false;
+        var dl = ImGui.GetWindowDrawList();
+        var pos = ImGui.GetCursorScreenPos();
+        float h = 24f;
+        var min = pos;
+        var max = pos + new Vector2(width > 0 ? width : ImGui.GetContentRegionAvail().X, h);
+
+        ImGui.InvisibleButton($"###dragHeader", new Vector2(max.X - min.X, h));
+
+        // hover 高亮，给"可点可拖"一点视觉反馈
+        if (ImGui.IsItemHovered())
+        {
+            dl.AddRectFilled(min, max, ImGui.GetColorU32(new Vector4(0f, 0.8f, 1f, 0.12f)), 4f);
+            ImGui.SetTooltip("左键单击: 折叠/展开\n左键拖动: 移动窗口\nCtrl+右键: 关闭悬浮窗");
+        }
+
+        // Ctrl+右键：直接关闭悬浮窗
+        if (ImGui.GetIO().KeyCtrl && ImGui.IsItemClicked(ImGuiMouseButton.Right))
+            closeRequested = true;
+
+        // 拖动：按下记录起点，移动超过 4px 判定为拖动，用 SetWindowPos 移动窗口
+        if (ImGui.IsItemActivated())
+        {
+            _headerDrag.PressPos = ImGui.GetMousePos();
+            _headerDrag.Dragged = false;
+        }
+        if (ImGui.IsItemActive() && ImGui.IsMouseDragging(ImGuiMouseButton.Left))
+        {
+            if ((ImGui.GetMousePos() - _headerDrag.PressPos).Length() > 4f)
+                _headerDrag.Dragged = true;
+            if (_headerDrag.Dragged)
+            {
+                Vector2 delta = ImGui.GetMouseDragDelta(ImGuiMouseButton.Left);
+                if (delta != Vector2.Zero)
+                {
+                    Vector2 wp = ImGui.GetWindowPos();
+                    ImGui.SetWindowPos(windowName, new Vector2(wp.X + delta.X, wp.Y + delta.Y));
+                    ImGui.ResetMouseDragDelta(ImGuiMouseButton.Left);
+                }
+            }
+        }
+
+        bool released = ImGui.IsItemDeactivated() && ImGui.IsMouseReleased(ImGuiMouseButton.Left);
+        bool clicked = released && !_headerDrag.Dragged;
+        ImGui.SameLine(0f, 0f);
+        ImGui.SetCursorScreenPos(pos);
+        ImGui.Dummy(new Vector2(0, h)); // 占位，下面用 DrawList 画文字（不参与布局）
+
+        // 文字垂直居中
+        var tp = pos + new Vector2(4f, (h - ImGui.GetFontSize()) * 0.5f);
+        dl.AddText(tp, ImGui.GetColorU32(color), text);
+        return clicked;
     }
 
     private static void OnDraw()
@@ -153,7 +217,20 @@ public class MacroQuickSend : IDisposable
                 ImGuiWindowFlags.NoScrollbar);
             begun = true;
 
-            ImGui.TextColored(AccentColor, "快捷发宏");
+            // 标题栏：单击折叠/展开，按住拖动移动窗口（折叠态也能拖）
+            bool folded = _config.FloatingCollapsed;
+            float foldW = folded ? ImGui.CalcTextSize("快捷发宏").X + 46f : 0f;
+            if (DrawDraggableHeader("##MQS Floating", "快捷发宏", foldW, AccentColor, out bool closeFloating))
+            {
+                folded = !folded;
+                _config.FloatingCollapsed = folded;
+                SaveConfig(_config);
+            }
+            if (closeFloating)
+                show = false; // 末尾 if (!show) 会统一持久化
+
+            if (!folded)
+            {
             ImGui.Separator();
 
             for (int g = 0; g < _config.Groups.Count; g++)
@@ -164,15 +241,11 @@ public class MacroQuickSend : IDisposable
                 bool collapsed = _config.CollapsedGroupIndices.Contains(g);
 
                 ImGui.PushStyleColor(ImGuiCol.Text, NeonPurple);
-                if (collapsed)
+                if (ImGui.Selectable($"{group.Name}###grp_{g}", false, ImGuiSelectableFlags.None, new Vector2(0, 22)))
                 {
-                    if (ImGui.Selectable($"[+] {group.Name}###grp_{g}", false, ImGuiSelectableFlags.None, new Vector2(0, 22)))
-                        _config.CollapsedGroupIndices.Remove(g);
-                }
-                else
-                {
-                    if (ImGui.Selectable($"[-] {group.Name}###grp_{g}", false, ImGuiSelectableFlags.None, new Vector2(0, 22)))
-                        _config.CollapsedGroupIndices.Add(g);
+                    if (collapsed) _config.CollapsedGroupIndices.Remove(g);
+                    else _config.CollapsedGroupIndices.Add(g);
+                    SaveConfig(_config);
                 }
                 ImGui.PopStyleColor();
 
@@ -207,6 +280,7 @@ public class MacroQuickSend : IDisposable
                 ImGui.Unindent(10f);
                 ImGui.Spacing();
             }
+            } // !folded
 
             if (!show)
             {
@@ -635,6 +709,7 @@ public class MacroQuickSend : IDisposable
     {
         public bool ModuleEnabled { get; set; } = false;
         public bool ShowFloating { get; set; } = false;
+        public bool FloatingCollapsed { get; set; } = false;
         public List<MacroGroup> Groups { get; set; } = new();
         public int SelectedGroup { get; set; } = 0;
         public int LineDelayMs { get; set; } = 300;

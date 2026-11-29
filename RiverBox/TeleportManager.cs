@@ -18,7 +18,14 @@ namespace RiverBox;
 
 public class TeleportManager : IDisposable
 {
+    private struct HeaderDragState
+    {
+        public Vector2 PressPos;
+        public bool Dragged;
+    }
+
     private TeleportConfig _config = new();
+    private HeaderDragState _headerDrag;
     private bool _drawing;
     private bool _floatingVisible;
     private int _editGroupIdx = -1;
@@ -258,6 +265,59 @@ public class TeleportManager : IDisposable
         return p != null ? p.Position : Vector3.Zero;
     }
 
+    /// <summary>在窗口内容区顶部画一条可拖动标题栏：按住拖动移动窗口，单击返回 true；Ctrl+右键通过 closeRequested 回传。</summary>
+    private bool DrawDraggableHeader(string windowName, string text, float width, Vector4 color, out bool closeRequested)
+    {
+        closeRequested = false;
+        var dl = ImGui.GetWindowDrawList();
+        var pos = ImGui.GetCursorScreenPos();
+        float h = 24f;
+        var min = pos;
+        var max = pos + new Vector2(width > 0 ? width : ImGui.GetContentRegionAvail().X, h);
+
+        ImGui.InvisibleButton("###tpDragHeader", new Vector2(max.X - min.X, h));
+
+        if (ImGui.IsItemHovered())
+        {
+            dl.AddRectFilled(min, max, ImGui.GetColorU32(new Vector4(0f, 0.8f, 1f, 0.12f)), 4f);
+            ImGui.SetTooltip("左键单击: 折叠/展开\n左键拖动: 移动窗口\nCtrl+右键: 关闭悬浮窗");
+        }
+
+        // Ctrl+右键：直接关闭悬浮窗
+        if (ImGui.GetIO().KeyCtrl && ImGui.IsItemClicked(ImGuiMouseButton.Right))
+            closeRequested = true;
+
+        if (ImGui.IsItemActivated())
+        {
+            _headerDrag.PressPos = ImGui.GetMousePos();
+            _headerDrag.Dragged = false;
+        }
+        if (ImGui.IsItemActive() && ImGui.IsMouseDragging(ImGuiMouseButton.Left))
+        {
+            if ((ImGui.GetMousePos() - _headerDrag.PressPos).Length() > 4f)
+                _headerDrag.Dragged = true;
+            if (_headerDrag.Dragged)
+            {
+                Vector2 delta = ImGui.GetMouseDragDelta(ImGuiMouseButton.Left);
+                if (delta != Vector2.Zero)
+                {
+                    Vector2 wp = ImGui.GetWindowPos();
+                    ImGui.SetWindowPos(windowName, new Vector2(wp.X + delta.X, wp.Y + delta.Y));
+                    ImGui.ResetMouseDragDelta(ImGuiMouseButton.Left);
+                }
+            }
+        }
+
+        bool released = ImGui.IsItemDeactivated() && ImGui.IsMouseReleased(ImGuiMouseButton.Left);
+        bool clicked = released && !_headerDrag.Dragged;
+        ImGui.SetCursorScreenPos(pos);
+        ImGui.Dummy(new Vector2(0, h));
+
+        Vector2 tp = pos + new Vector2(4f, (h - ImGui.GetFontSize()) * 0.5f);
+        dl.AddText(tp, ImGui.GetColorU32(color), text);
+        return clicked;
+    }
+
     public void DrawFloatingWindow()
     {
         if (!_floatingVisible || _drawing) return;
@@ -283,7 +343,22 @@ public class TeleportManager : IDisposable
                 ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoTitleBar);
             begun = true;
 
-            ImGui.TextColored(AccentColor, "随心而行");
+            // 标题栏：单击折叠/展开，按住拖动移动窗口（折叠态也能拖）
+            bool folded = _config.FloatingCollapsed;
+            float foldW = folded ? ImGui.CalcTextSize("随心而行").X + 46f : 0f;
+            if (DrawDraggableHeader("##TeleportFloating", "随心而行", foldW, AccentColor, out bool closeFloating))
+            {
+                folded = !folded;
+                _config.FloatingCollapsed = folded;
+                SaveConfig();
+            }
+            if (closeFloating)
+            {
+                _floatingVisible = false;
+            }
+
+            if (!folded)
+            {
             ImGui.Separator();
 
             bool any = false;
@@ -310,6 +385,7 @@ public class TeleportManager : IDisposable
                 ImGui.Spacing();
             }
             if (!any) ImGui.TextColored(SecondaryText, "无显示按钮");
+            } // !folded
         }
         finally
         {
