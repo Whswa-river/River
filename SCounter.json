@@ -1,0 +1,22 @@
+{
+    "Author": "步",
+    "Name": "吃S统计",
+    "InternalName": "SCounter",
+    "Description": "按当前角色读取四项狩猎成就，显示当天首次同步后的进度增量。个人讨伐明细包含时间、怪物、地图和服务器，近七天趋势支持逐日查看资料片分布，最近 200 条明细可滚动浏览及导出。",
+    "Punchline": "角色成就增量与个人 S 怪讨伐记录",
+    "AssemblyVersion": "1.8.1.0",
+    "RepoUrl": "https://github.com/Whswa-river/River",
+    "ApplicableVersion": "any",
+    "DalamudApiLevel": 15,
+    "TestingDalamudApiLevel": 15,
+    "Tags": [
+        "狩猎",
+        "S怪",
+        "统计",
+        "hunt"
+    ],
+    "IconUrl": "https://raw.githubusercontent.com/Whswa-river/River/main/SCounter/icon.png",
+    "DownloadLinkInstall": "https://github.com/Whswa-river/River/releases/download/SCounter-1.8.1.0/SCounter.zip",
+    "DownloadLinkTesting": "https://github.com/Whswa-river/River/releases/download/SCounter-1.8.1.0/SCounter.zip",
+    "DownloadLinkUpdate": "https://github.com/Whswa-river/River/releases/download/SCounter-1.8.1.0/SCounter.zip"
+}
