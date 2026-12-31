@@ -7,7 +7,7 @@ SFY 的 FFXIV Dalamud 插件仓库。
 | 插件 | 说明 | 最新版本 |
 |------|------|---------|
 | **AutomaticHunting** | 自动狩猎跟车 — 监听车头 Flag，自动导航到狩猎目标 | 4.0.1.6 |
-| **RiverBox** | 自用工具箱 — 自动收艇（内置切号）、随心而行、场地标点导航、插件管理 | 1.1.0.0 |
+| **RiverBox** | 自用工具箱 — 自动收艇（内置切号）、随心而行、场地标点导航、插件管理 | 1.1.1.0 |
 
 > 版本号可能滞后，以 [Releases](https://github.com/Whswa-river/River/releases) 为准。
 

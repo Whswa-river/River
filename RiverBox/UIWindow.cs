@@ -13,7 +13,7 @@ namespace RiverBox;
 public sealed class UIWindow : IDisposable
 {
     private const string Title = "RiverBox";
-    private const string Version = "v1.1.0.0";
+    private const string Version = "v1.1.1.0";
 
     private static readonly Vector4 AccentColor = new(0f, 1f, 1f, 1f);          // 霓虹青
     private static readonly Vector4 PrimaryText = new(0.9f, 0.95f, 1f, 1f);      // 亮白偏蓝
@@ -688,16 +688,10 @@ public sealed class UIWindow : IDisposable
                 }
                 ImGui.SameLine();
                 if (ImGui.SmallButton($"启用全部##{group}"))
-                {
-                    foreach (var p in groupPlugins)
-                        PluginManager.EnablePlugin(p.InternalName);
-                }
+                    PluginManager.EnableGroup(group);
                 ImGui.SameLine();
                 if (ImGui.SmallButton($"禁用全部##{group}"))
-                {
-                    foreach (var p in groupPlugins)
-                        PluginManager.DisablePlugin(p.InternalName);
-                }
+                    PluginManager.DisableGroup(group);
                 ImGui.SameLine();
                 if (ImGui.SmallButton($"重命名##{group}"))
                 {

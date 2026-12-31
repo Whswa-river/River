@@ -12,7 +12,7 @@ public sealed class RiverBox : IDalamudPlugin
 {
     public string Name => "RiverBox";
 
-    private const string HelpMessage = "打开 RiverBox 界面 | /rb mqs 快捷发宏 | /rb tpm 随心而行 | /rb mk [A-D/1-4] 场地标点 | /rb 收艇 开始收艇 | /rb 切号 角色@服务器";
+    private const string HelpMessage = "打开 RiverBox 界面 | /rb mqs 快捷发宏 | /rb tpm 随心而行 | /rb mk [A-D/1-4] 场地标点 | /rb 收艇 开始收艇 | /rb 切号 角色@服务器 | /rb 关闭<分组> / 开启<分组> 禁用/启用整个分组";
 
     public static RiverBox P { get; private set; } = null!;
     public static RiverBoxConfig C { get; private set; } = null!;
@@ -97,8 +97,42 @@ public sealed class RiverBox : IDalamudPlugin
             _uiWindow.StartSubmarineCollect();
         else if (args.StartsWith("切号", System.StringComparison.Ordinal))
             _uiWindow.SwitchCharacter(args.Substring(2).Trim());
+        else if (args.StartsWith("关闭", System.StringComparison.Ordinal))
+            HandleGroupCommand(args.Substring(2).Trim(), false);
+        else if (args.StartsWith("禁用", System.StringComparison.Ordinal))
+            HandleGroupCommand(args.Substring(2).Trim(), false);
+        else if (args.StartsWith("开启", System.StringComparison.Ordinal))
+            HandleGroupCommand(args.Substring(2).Trim(), true);
+        else if (args.StartsWith("启用", System.StringComparison.Ordinal))
+            HandleGroupCommand(args.Substring(2).Trim(), true);
         else
             _uiWindow.Toggle();
+    }
+
+    // /rb 关闭<分组> 与 /rb 开启<分组>：对整个插件管理分组执行禁用/启用。
+    private static void HandleGroupCommand(string groupName, bool enable)
+    {
+        var verb = enable ? "启用" : "禁用";
+        if (groupName.Length == 0)
+        {
+            Svc.Chat.PrintError($"[RiverBox] 用法：/rb {verb}<分组名>，例如 /rb {verb}拍照");
+            return;
+        }
+
+        var (found, affected) = enable ? PluginManager.EnableGroup(groupName) : PluginManager.DisableGroup(groupName);
+        if (!found)
+        {
+            var groups = PluginManager.GetGroupNames();
+            Svc.Chat.PrintError(groups.Count == 0
+                ? $"[RiverBox] 未找到分组「{groupName}」，当前没有分组"
+                : $"[RiverBox] 未找到分组「{groupName}」，现有分组：{string.Join("、", groups)}");
+            return;
+        }
+
+        if (affected == 0)
+            Svc.Chat.Print($"[RiverBox] 分组「{groupName}」内没有需要{verb}的插件");
+        else
+            Svc.Chat.Print($"[RiverBox] 已{verb}分组「{groupName}」的 {affected} 个插件");
     }
 
     private void Draw() => _uiWindow.Draw();

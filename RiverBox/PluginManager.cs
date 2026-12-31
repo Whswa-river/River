@@ -114,6 +114,39 @@ public static class PluginManager
         InvalidatePluginsCache();
     }
 
+    // 分组整体启用/禁用：供 UI「启用全部/禁用全部」与 /rb 关闭|开启<分组> 共用。
+    // 返回 (是否找到分组, 实际下发指令的插件数)。按实时加载状态过滤，避免对状态已一致的插件重复发指令。
+    public static (bool Found, int Affected) EnableGroup(string groupName) => SetGroupEnabled(groupName, true);
+
+    public static (bool Found, int Affected) DisableGroup(string groupName) => SetGroupEnabled(groupName, false);
+
+    private static (bool Found, int Affected) SetGroupEnabled(string groupName, bool enable)
+    {
+        if (!RiverBox.C.PluginGroups.TryGetValue(groupName, out var members))
+            return (false, 0);
+
+        var installed = Svc.PluginInterface.InstalledPlugins
+            .GroupBy(x => x.InternalName)
+            .ToDictionary(g => g.Key, g => g.First().IsLoaded, StringComparer.Ordinal);
+
+        int affected = 0;
+        foreach (var internalName in members.Distinct(StringComparer.Ordinal))
+        {
+            if (!installed.TryGetValue(internalName, out var isLoaded))
+                continue;
+            if (isLoaded == enable)
+                continue;
+
+            Chat.ExecuteCommand(enable
+                ? $"/xlenableplugin \"{internalName}\""
+                : $"/xldisableplugin \"{internalName}\"");
+            affected++;
+        }
+
+        InvalidatePluginsCache();
+        return (true, affected);
+    }
+
     public static void OpenPlugin(string internalName)
     {
         try
