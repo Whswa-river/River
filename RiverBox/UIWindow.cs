@@ -13,7 +13,7 @@ namespace RiverBox;
 public sealed class UIWindow : IDisposable
 {
     private const string Title = "RiverBox";
-    private const string Version = "v1.0.16.0";
+    private const string Version = "v1.1.0.0";
 
     private static readonly Vector4 AccentColor = new(0f, 1f, 1f, 1f);          // 霓虹青
     private static readonly Vector4 PrimaryText = new(0.9f, 0.95f, 1f, 1f);      // 亮白偏蓝
@@ -333,13 +333,20 @@ public sealed class UIWindow : IDisposable
     private void DrawSubmarinePanel()
     {
         ImGui.TextColored(PrimaryText, "自动收艇");
-        ImGui.TextColored(SecondaryText, "勾选角色后点击开始：内置切号逐个登录角色，收艇仍由 DailyRoutines 执行");
+        ImGui.TextColored(SecondaryText, "勾选角色后点击开始：内置切号逐个登录角色，收艇指令按下方选项执行");
         ImGui.Separator();
 
         bool closeGame = _submarineCollect.Config.CloseGameAfterCollect;
         if (ImGui.Checkbox("收完关闭游戏（/xlkill 直接退出）", ref closeGame))
         {
             _submarineCollect.Config.CloseGameAfterCollect = closeGame;
+            _submarineCollect.Config.Save();
+        }
+
+        bool useXsz = _submarineCollect.Config.UseXszSubmarine;
+        if (ImGui.Checkbox("xsz 发包收艇（/xsz submarine start，不调 DailyRoutines、不需关窗回调）", ref useXsz))
+        {
+            _submarineCollect.Config.UseXszSubmarine = useXsz;
             _submarineCollect.Config.Save();
         }
 
@@ -368,7 +375,8 @@ public sealed class UIWindow : IDisposable
                 ImGui.TextColored(SecondaryText, _submarineCollect.StatusMessage);
 
             bool anyPreset = _submarineCollect.Config.CharacterPresets.Count > 0;
-            bool depsOk = IsDependenciesOk();
+            // xsz 发包模式不依赖 DailyRoutines。
+            bool depsOk = IsDependenciesOk() || _submarineCollect.Config.UseXszSubmarine;
             if (!anyPreset || !depsOk)
                 ImGui.BeginDisabled();
 
@@ -380,7 +388,7 @@ public sealed class UIWindow : IDisposable
 
             ImGui.SameLine();
             if (ImGui.Button("单角色收艇", new Vector2(140, 0)))
-                Chat.ExecuteCommand("/pdr submarine");
+                _submarineCollect.ExecuteCollectCommand();
         }
 
         ImGui.Separator();
@@ -594,10 +602,15 @@ public sealed class UIWindow : IDisposable
 
     private void DrawDependencyStatus()
     {
+        bool useXsz = _submarineCollect.Config.UseXszSubmarine;
         bool drLoaded = IsPluginLoaded("DailyRoutines");
 
-        ImGui.TextColored(drLoaded ? ActiveColor : BetaColor, $"DailyRoutines: {(drLoaded ? "已开启" : "未开启")}");
-        ImGui.SameLine(170f);
+        if (useXsz)
+            ImGui.TextColored(ActiveColor, "收艇: xsz 发包（/xsz submarine start）");
+        else
+            ImGui.TextColored(drLoaded ? ActiveColor : BetaColor, $"DailyRoutines: {(drLoaded ? "已开启" : "未开启")}");
+
+        ImGui.SameLine(300f);
         ImGui.TextColored(ActiveColor, "切号: 内置");
 
         if (ImGui.SmallButton("加载 AutoSubmarineCollect"))
@@ -666,8 +679,8 @@ public sealed class UIWindow : IDisposable
             if (ImGui.CollapsingHeader($"{group} ({groupPlugins.Count})###group_{group}"))
             {
                 ImGui.Indent(10f);
-                foreach (var plugin in groupPlugins)
-                    DrawPluginRow(plugin);
+
+                // 分组操作放在最上面，插件多时不用滚到底部才能点到。
                 if (ImGui.SmallButton($"移出全部##{group}"))
                 {
                     foreach (var p in groupPlugins)
@@ -714,6 +727,11 @@ public sealed class UIWindow : IDisposable
                         _renamingGroup = "";
                     }
                 }
+
+                ImGui.Spacing();
+
+                foreach (var plugin in groupPlugins)
+                    DrawPluginRow(plugin);
 
                 ImGui.Unindent(10f);
             }

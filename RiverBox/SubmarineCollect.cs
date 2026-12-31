@@ -39,8 +39,13 @@ public class SubmarineCollect : IDisposable
     private string _currentCharacterName = "";
     private System.Diagnostics.Stopwatch _closingWatch = new();
 
-    private const int PdrExecDelayMs = 5000;
+    /// <summary>xsz 模式下首次检测到"所有艇都已收取"的时刻（TickCount64），0 表示尚未检测到。</summary>
+    private long _collectedSince;
+
+    private const int PdrExecDelayMs = 3000;
     private const int WaitAfterPdrMs = 50000;
+    /// <summary>xsz 发包：确认所有艇都已收取后，再等 3 秒进入下一个角色。</summary>
+    private const int XszAfterCollectDelayMs = 3000;
 
     public bool IsCollecting => _isCollecting;
     public string StatusMessage => _statusMessage;
@@ -116,15 +121,32 @@ public class SubmarineCollect : IDisposable
             if (_stateTimer.ElapsedMilliseconds > 300000)
             {
                 _switcher.Cancel("切号超时");
-                UpdateStatus($"切号超时，跳过... {progress}");
-                SkipToNextCharacter();
+                HandleSwitchFailure("切号超时", progress);
             }
             return;
         }
 
         // 状态机已结束但没落在目标角色上
-        UpdateStatus($"{_switcher.Status}，跳过... {progress}");
+        HandleSwitchFailure(_switcher.Status, progress);
+    }
+
+    /// <summary>
+    /// 切号未能落在目标角色上时的统一处理。
+    /// 如果此时停在选人/标题界面（未登录），继续调度下一个角色必然秒失败，
+    /// 所以直接停止收艇并提示手动登录，避免连环报错。
+    /// </summary>
+    private void HandleSwitchFailure(string reason, string progress)
+    {
         _switcher.Acknowledge();
+
+        if (!Svc.ClientState.IsLoggedIn)
+        {
+            StopCollecting();
+            UpdateStatus($"切号失败：{reason}，当前未登录，已停止收艇（请手动登录后重试）");
+            return;
+        }
+
+        UpdateStatus($"{reason}，跳过... {progress}");
         SkipToNextCharacter();
     }
 
@@ -136,7 +158,7 @@ public class SubmarineCollect : IDisposable
 
         if (canMove)
         {
-            UpdateStatus($"角色可移动，等待5秒... ({_currentPresetIndex + 1}/{_config.CharacterPresets.Count})");
+            UpdateStatus($"角色可移动，等待3秒... ({_currentPresetIndex + 1}/{_config.CharacterPresets.Count})");
             _stateTimer.Restart();
             _currentState = CollectState.ExecutingPdr;
         }
@@ -151,21 +173,63 @@ public class SubmarineCollect : IDisposable
     {
         if (_stateTimer.ElapsedMilliseconds >= PdrExecDelayMs)
         {
-            UpdateStatus($"执行收艇指令... ({_currentPresetIndex + 1}/{_config.CharacterPresets.Count})");
-            Chat.ExecuteCommand("/pdr submarine");
+            UpdateStatus($"执行收艇指令 {_config.CollectCommand}... ({_currentPresetIndex + 1}/{_config.CharacterPresets.Count})");
+            ExecuteCollectCommand();
+            _collectedSince = 0;
             _stateTimer.Restart();
             _currentState = CollectState.WaitingAfterPdr;
         }
     }
 
+    /// <summary>
+    /// 发送收艇指令。勾选 xsz 发包时走 /xsz submarine start（不依赖 DailyRoutines），
+    /// 否则维持原来的 /pdr submarine。自动收艇与单角色收艇共用此处。
+    /// </summary>
+    public void ExecuteCollectCommand()
+    {
+        Chat.ExecuteCommand(_config.CollectCommand);
+    }
+
     private void HandleWaitingAfterPdrState()
     {
         var vessels = SubmarineStatus.GetVesselData();
+        var progress = $"({_currentPresetIndex + 1}/{_config.CharacterPresets.Count})";
+
+        // xsz 发包收艇：不看"是否重新出航"，只确认没有任何待收取的艇就算收完，
+        // 再等 1 秒直接切下一个角色（不开面板，也没有窗口需要回调关闭）。
+        if (_config.UseXszSubmarine)
+        {
+            bool allCollected = vessels.Count > 0 && vessels.All(v => !v.IsCompleted);
+
+            if (allCollected)
+            {
+                if (_collectedSince == 0)
+                {
+                    _collectedSince = Environment.TickCount64;
+                    UpdateStatus($"潜艇已全部收取，3 秒后切换角色... {progress}");
+                }
+                else if (Environment.TickCount64 - _collectedSince >= XszAfterCollectDelayMs)
+                {
+                    UpdateStatus($"收艇完成 {progress}");
+                    CompleteCharacterCollect();
+                    return;
+                }
+            }
+
+            if (_stateTimer.ElapsedMilliseconds > 90000)
+            {
+                UpdateStatus($"等待收艇完成超时，跳过... {progress}");
+                SkipToNextCharacter();
+            }
+            return;
+        }
+
+        // DailyRoutines 模式：维持原有的"全部重新出航 + 50 秒下限"再关界面。
         bool allVoyaging = vessels.Count > 0 && vessels.All(v => v.ReturnTime > 0 && !v.IsCompleted);
 
         if (allVoyaging && _stateTimer.ElapsedMilliseconds >= WaitAfterPdrMs)
         {
-            UpdateStatus($"收艇完成，准备关闭界面... ({_currentPresetIndex + 1}/{_config.CharacterPresets.Count})");
+            UpdateStatus($"收艇完成，准备关闭界面... {progress}");
             _stateTimer.Restart();
             _closingWatch.Restart();
             _currentState = CollectState.ClosingUI;
@@ -174,7 +238,7 @@ public class SubmarineCollect : IDisposable
 
         if (_stateTimer.ElapsedMilliseconds > 90000)
         {
-            UpdateStatus($"等待收艇完成超时，跳过... ({_currentPresetIndex + 1}/{_config.CharacterPresets.Count})");
+            UpdateStatus($"等待收艇完成超时，跳过... {progress}");
             SkipToNextCharacter();
         }
     }
@@ -255,6 +319,13 @@ public class SubmarineCollect : IDisposable
             return;
         }
 
+        // 未登录（标题画面/选人界面）时无法切号，直接拒绝启动，避免一开始就失败。
+        if (!Svc.ClientState.IsLoggedIn)
+        {
+            UpdateStatus("当前未登录，无法开始收艇");
+            return;
+        }
+
         bool anyCompleted = false;
         foreach (var preset in _config.CharacterPresets)
         {
@@ -285,6 +356,7 @@ public class SubmarineCollect : IDisposable
         _isCollecting = false;
         _currentPresetIndex = -1;
         _currentState = CollectState.Idle;
+        _collectedSince = 0;
         _stateTimer.Reset();
         _closingWatch.Reset();
         _switcher.Cancel("已停止收艇");

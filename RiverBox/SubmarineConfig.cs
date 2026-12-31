@@ -16,6 +16,15 @@ public class SubmarineConfig
     /// <summary>全部收艇完成后直接关闭游戏（发送 /xlkill），不再切回首个角色。</summary>
     public bool CloseGameAfterCollect { get; set; } = false;
 
+    /// <summary>
+    /// 用 xsz 发包收艇：改发 /xsz submarine start，不再调用 DailyRoutines 的 /pdr submarine，
+    /// 也不需要 /pdr callback 关闭窗口。
+    /// </summary>
+    public bool UseXszSubmarine { get; set; } = false;
+
+    /// <summary>当前生效的收艇指令。</summary>
+    public string CollectCommand => UseXszSubmarine ? "/xsz submarine start" : "/pdr submarine";
+
     private static string GetConfigPath()
     {
         return Path.Combine(Svc.PluginInterface.ConfigDirectory.FullName, "SubmarineCollect.json");

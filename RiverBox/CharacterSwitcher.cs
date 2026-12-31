@@ -46,7 +46,8 @@ public sealed class CharacterSwitcher : IDisposable
     private const int OpenSelectTimeoutMs = 15000;
     private const int CharacterListTimeoutMs = 30000;
     private const int WorldSelectTimeoutMs = 12000;
-    private const int CharacterSelectTimeoutMs = 15000;
+    // 跨服角色登录明显更慢（实测同服约 9s，跨服超过 15s 仍在加载），给足 60s。
+    private const int CharacterSelectTimeoutMs = 60000;
     private const int LoginTimeoutMs = 180000;
     private const int CrossDcTimeoutMs = 180000;
 
@@ -65,6 +66,7 @@ public sealed class CharacterSwitcher : IDisposable
     private bool _actionDone;
     private bool _crossDcTried;
     private int _openAttempts;
+    private long _nextDiagAt;
 
     public SwitchState State => _state;
 
@@ -385,20 +387,66 @@ public sealed class CharacterSwitcher : IDisposable
             return;
 
         var entries = lobby->LobbyData.CharaSelectEntries;
+        LogCharaSelectEntries(entries);
+
         for (var i = 0; i < entries.Count; i++)
         {
             var ptr = entries[i];
             if (ptr.Value == null)
                 continue;
-            if (ptr.Value->ContentId != _targetContentId)
+
+            // 国服 CharaSelectEntries 里的 ContentId 可能为 0 或与 LobbyUIClient 不一致，
+            // 因此改用 HomeWorldId + 角色名匹配（与 TickWaitingCharacterList 保持一致）。
+            if (ptr.Value->HomeWorldId != _targetWorldId)
+                continue;
+            if (!string.Equals(ptr.Value->NameString, _target!.CharacterName, StringComparison.Ordinal))
                 continue;
 
             _status = "正在登录目标角色...";
+            Svc.Log.Info($"[CharacterSwitcher] 选中角色 index={i} {_target.CharacterName}@" +
+                         $"{_target.WorldName} (EntryContentId={ptr.Value->ContentId}, " +
+                         $"目标ContentId={_targetContentId})");
             SendLobbyEvent(0, 21, i); // 选中第 i 个角色
             SendLobbyEvent(3, 0);     // 确认
             _actionDone = true;
             return;
         }
+    }
+
+    /// <summary>
+    /// 每 2 秒打印一次选人列表内容，用于定位"匹配不到目标角色"的原因。
+    /// 纯观测，不改变任何行为。
+    /// </summary>
+    private unsafe void LogCharaSelectEntries(Span<Pointer<CharaSelectCharacterEntry>> entries)
+    {
+        var now = Environment.TickCount64;
+        if (now < _nextDiagAt)
+            return;
+        _nextDiagAt = now + 2000;
+
+        var sb = new StringBuilder();
+        sb.Append($"[CharacterSwitcher] 选人列表 Count={entries.Length} " +
+                  $"目标={_target!.FullName} WorldId={_targetWorldId} ContentId={_targetContentId}");
+
+        var limit = Math.Min(entries.Length, 10);
+        for (var i = 0; i < limit; i++)
+        {
+            var ptr = entries[i];
+            if (ptr.Value == null)
+            {
+                sb.Append($"\n  [{i}] <null>");
+                continue;
+            }
+
+            sb.Append($"\n  [{i}] {ptr.Value->NameString}@HomeWorld{ptr.Value->HomeWorldId} " +
+                      $"CurWorld{ptr.Value->CurrentWorldId} ContentId={ptr.Value->ContentId} " +
+                      $"Flags={ptr.Value->LoginFlags}");
+        }
+
+        if (entries.Length > limit)
+            sb.Append($"\n  ... 还有 {entries.Length - limit} 项");
+
+        Svc.Log.Info(sb.ToString());
     }
 
     private void TickWaitingLogin()
